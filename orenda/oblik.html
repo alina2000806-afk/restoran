@@ -222,7 +222,7 @@ function skey(){try{var m=location.hash.match(/sync=([A-Za-z0-9_-]+)/);if(m){loc
 function cloudPush(){var k=skey();if(!k||items.length<1)return;clearTimeout(cloudPush.t);cloudPush.t=setTimeout(function(){
  fetch(CLOUD+"/api/oblik-push?k="+encodeURIComponent(k),{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({items:items,stock:stock()})})
  .then(function(r){return r.json()}).then(function(j){if(j.ok){try{localStorage.setItem("oblik_cloud_at",String(Date.now()))}catch(e){}syncLabel()}}).catch(function(){})},1500)}
-function cloudPull(){var k=skey();if(!k)return;
+function cloudPull(){var fx=0;items.forEach(function(o){if(o.prepaid&&!o.prepay&&!o.paid){o.prepay=+o.prepaid;delete o.prepaid;fx++}});if(fx){save();draw()}var k=skey();if(!k)return;
  fetch(CLOUD+"/api/oblik-web?k="+encodeURIComponent(k)).then(function(r){return r.json()}).then(function(j){if(!j.ok)return;
   var seen={};try{seen=JSON.parse(localStorage.getItem("oblik_web_seen")||"{}")}catch(e){}
   var have={},add=0;items.forEach(function(o){have[o.id]=1});
