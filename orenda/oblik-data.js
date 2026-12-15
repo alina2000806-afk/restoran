@@ -26,6 +26,11 @@ window.OBLIK_DROP = function(o){
 /* Разові виправлення записів у браузері Аліни. Кожне застосовується один раз (позначка fx1). */
 window.OBLIK_FIX = function(o){
  if(o.type!=="rent")return false;
+ // 15.12: сніговик 13.12, заявка 1212-dxks — клієнтка скасувала, передоплата 150 ₴ лишилась; нову дату призначить пізніше
+ if(!o.fx5 && JSON.stringify(o).indexOf("1212-dxks")>=0){
+  o.cancel=true;o.cancelAt="2026-12-15";o.depTaken=false;o.depBack=false;
+  o.note=(o.note||"")+" · Скасовано 15.12: передоплату не повертаємо, клієнтка попросить іншу дату";o.fx5=true;return true;
+ }
  // 3 щури, OLX, 0665385327, оренда 01.11, повернення 02.11 — костюми ще в клієнта, застава 2000 у мене
  if(!o.fx2 && String(o.client||"").replace(/\D/g,"").indexOf("0665385327")>=0 && o.from==="2026-11-01"){
   o.returned=false;o.returnedAt="";o.done=false;o.depBack=false;o.depBackAt="";

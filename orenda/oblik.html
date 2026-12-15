@@ -183,7 +183,7 @@ h2{background:var(--dark);color:var(--lime);display:inline-block;padding:6px 12p
 <div class="toast" id="toast" hidden></div>
 
 <script src="config.js"></script>
-<script src="oblik-data.js"></script>
+<script src="oblik-data.js?v=1215"></script>
 <script>
 (function(){
 "use strict";
@@ -271,7 +271,7 @@ function stats(key){
  var r={inc:0,out:0,depIn:0,depOut:0,cnt:0};
  items.forEach(function(o){
   if(o.type==="spend"){if(mk(o.from)===key)r.out+=+o.sum||0;return}
-  if(mk(o.from)===key&&paidSum(o)>0){r.inc+=paidSum(o);r.cnt++}
+  if(mk(o.from)===key&&paidSum(o)>0){r.inc+=paidSum(o);if(!o.cancel)r.cnt++}
   if(o.type==="rent"){
    if(o.depTaken&&mk(depTakenDate(o))===key)r.depIn+=+o.dep||0;
    if(o.depBack&&mk(depBackDate(o))===key)r.depOut+=+o.dep||0;
@@ -297,9 +297,9 @@ function earnStats(key){
  items.forEach(function(o){
   if(o.type==="spend"||mk(o.from)!==key||paidSum(o)<=0)return;
   var L=lines(o),W=0;L.forEach(function(l){W+=price(l.c)*l.n});
-  var got=paidSum(o);cnt++;tot+=got;
+  var got=paidSum(o);if(!o.cancel)cnt++;tot+=got;
   L.forEach(function(l){var x=by[l.c]||(by[l.c]={rent:0,sale:0,sum:0});
-   if(o.type==="sale")x.sale+=l.n;else x.rent+=l.n;
+   if(o.type==="sale")x.sale+=l.n;else if(!o.cancel)x.rent+=l.n;
    x.sum+=W?got*price(l.c)*l.n/W:0});
  });
  return {by:by,tot:tot,cnt:cnt}}
@@ -313,7 +313,7 @@ function earnView(){
  if(pays.length){h+="<h2>Кожна оплата</h2><div class='plist'>"+pays.map(function(o){
    return "<button type='button' class='pay' data-edit='"+o.id+"'><span class='pd'>"+fm(o.from)+"</span>"+stImg(o.costume,"pst")+
     "<span class='pt'><b>"+esc(o.costume)+(o.type==="sale"?" · продаж":"")+"</b><small>"+esc(o.client||"без імені")+(o.chat?" · "+esc(o.chat):"")+
-    (o.type==="rent"&&o.to&&o.to!==o.from?" · "+fm(o.from)+"–"+fm(o.to):"")+(!o.paid?" · <span style='color:var(--orange)'>передоплата, залишок "+nf(restSum(o))+" ₴</span>":"")+"</small></span><span class='pv'>+"+nf(paidSum(o))+" ₴</span></button>"}).join("")+
+    (o.type==="rent"&&o.to&&o.to!==o.from?" · "+fm(o.from)+"–"+fm(o.to):"")+(o.cancel?" · <span style='color:var(--red)'>скасовано, передоплата лишилась</span>":!o.paid?" · <span style='color:var(--orange)'>передоплата, залишок "+nf(restSum(o))+" ₴</span>":"")+"</small></span><span class='pv'>+"+nf(paidSum(o))+" ₴</span></button>"}).join("")+
    "<div class='pay tot'><span class='pt'><b>Разом</b></span><span class='pv'>"+nf(e.tot)+" ₴</span></div></div>"}
  if(unpaid.length)h+="<h2>Ще мають доплатити</h2><div class='plist'>"+unpaid.map(function(o){
    return "<button type='button' class='pay' data-edit='"+o.id+"'><span class='pd'>"+fm(o.from)+"</span>"+stImg(o.costume,"pst")+
@@ -334,7 +334,7 @@ function analysis(key){
  var a=key.split("-"),y=+a[0],m=+a[1]-1,nd=new Date(y,m+1,0).getDate(),st=stock(),by={},T={ord:0,units:0,inc:0,post:0,pick:0,sale:0,unpaid:0,rentD:0,roadD:0,cap:0};
  COST.forEach(function(c){by[c]={ord:0,units:0,inc:0,rentD:0,roadD:0,cap:st[c]*nd}});
  var e=earnStats(key);
- items.forEach(function(o){if(o.type==="spend"||mk(o.from)!==key)return;
+ items.forEach(function(o){if(o.type==="spend"||o.cancel||mk(o.from)!==key)return;
   if(o.type==="sale"){T.sale++;return}
   T.ord++;if(o.pickup)T.pick++;else T.post++;if(restSum(o)>0)T.unpaid++;
   var seen={};lines(o).forEach(function(l){var x=by[l.c];if(!x)return;x.units+=l.n;T.units+=l.n;if(!seen[l.c]){x.ord++;seen[l.c]=1}})});
@@ -410,7 +410,7 @@ function todayBlock(){
   (act?"<button class='b' data-act='"+act+"' data-id='"+o.id+"'>"+lbl+"</button>":"")+"<button class='b' data-act='edit' data-id='"+o.id+"' style='min-height:34px;padding:4px 8px;flex:none'>✎</button></div>")}
  var g={ship:[],back:[],arr:[],late:[],lateShip:[],unpaid:[]};
  items.forEach(function(o){
-  if(o.type==="spend")return;
+  if(o.type==="spend"||o.cancel)return;
   var ship=o.ship||o.from||"",back=o.back||o.to||o.from||"";
   if(o.type==="sale"){if(!o.sent&&o.from&&o.from<=t)g.ship.push(o);if(restSum(o)>0&&o.from&&o.from<=t)g.unpaid.push(o);return}
   if(!o.sent&&ship===t)g.ship.push(o);else if(!o.sent&&ship&&ship<t)g.lateShip.push(o);
@@ -430,7 +430,7 @@ function todayBlock(){
  if(!h)h="<div class='empty' style='padding:10px 0'>На сьогодні справ немає 🎉</div>";
  return "<div class='todo'><h3>Сьогодні · "+today().toLocaleDateString("uk-UA",{day:"numeric",month:"long"})+"</h3>"+h+"</div>"}
 function dayPanel(s){
- var L=items.filter(function(o){if(o.type==="spend")return false;if(o.type==="sale")return o.from===s;
+ var L=items.filter(function(o){if(o.type==="spend"||o.cancel)return false;if(o.type==="sale")return o.from===s;
   var ship=o.ship||(o.from?addDays(o.from,o.pickup?0:-lagOf(o)):"");return ship===s||o.back===s||arriveOf(o)===s||(o.from&&s>=o.from&&s<=(o.to||o.from))});
  if(!L.length)return "<div class='dayp'><div class='calhead'><h3>"+pd(s).toLocaleDateString("uk-UA",{day:"numeric",month:"long"})+"</h3><button type='button' id='dp_add' class='b'>+ запис на цей день</button></div><div class='empty' style='padding:8px 0'>Нічого немає.</div></div>";
  return "<div class='dayp'><div class='calhead'><h3>"+pd(s).toLocaleDateString("uk-UA",{day:"numeric",month:"long"})+"</h3><button type='button' id='dp_add' class='b'>+ запис</button></div>"+L.map(card).join("")+"</div>"}
@@ -443,7 +443,7 @@ function calendar(){
  for(var k=1;k<=n;k++){
   var s=ymd(new Date(y,m,k)),ev="";
   items.forEach(function(o){
-   if(o.type==="spend")return;
+   if(o.type==="spend"||o.cancel)return;
    if(o.type==="sale"){ if(o.from===s) ev+="<button class='ev sale' data-id='"+o.id+"'>продаж "+o.costume+"</button>"; return}
    if((o.ship||(o.from?addDays(o.from,o.pickup?0:-lagOf(o)):""))===s) ev+="<button class='ev ship' data-id='"+o.id+"'>↑ "+(o.shipT?o.shipT+" ":(o.pickup?"віддаю ":"відправка "))+o.costume+"</button>";
    if(o.from&&o.to&&s>=o.from&&s<=o.to) ev+="<button class='ev rent' data-id='"+o.id+"'>"+o.costume+"</button>";
@@ -485,6 +485,7 @@ function bindActs(root){
    var o=items.filter(function(x){return x.id===b.dataset.id})[0],a=b.dataset.act;
    if(a==="edit")return openForm(o);
    if(a==="del"){if(confirm("Видалити запис?")){items=items.filter(function(x){return x.id!==o.id});save();draw();toast("Видалено")}return}
+   if(a==="cancel"){if(!confirm("Скасувати оренду? Костюм стане вільним"+(paidSum(o)?", а "+nf(paidSum(o))+" ₴ лишаться в доході.":".")))return;o.cancel=true;o.cancelAt=ymd(today());save();draw();toast("Оренду скасовано");return}
    if(a==="returned"&&!o.returned&&o.type==="rent"){var bk=o.back||o.to||o.from;
     if(bk&&ymd(today())<bk&&!confirm("Повернення тільки "+fm(bk)+". Костюм точно вже в тебе?"))return}
    o[a]=!o[a];
@@ -504,26 +505,28 @@ function card(o){
   (o.type==="sale"?"<div class='dates'>дата: "+fm(o.from)+"</div>":
    (o.pickup?"<div class='dates'>самовивіз · віддаю "+fm(o.ship||o.from)+(o.shipT?" о "+o.shipT:"")+" · оренда "+fm(o.from)+(o.to&&o.to!==o.from?"–"+fm(o.to):"")+" ("+days+" діб) · повернення "+arrTxt(o)+"</div>":
    "<div class='dates'>відправка "+fm(o.ship)+(o.shipT?" о "+o.shipT:"")+" · оренда "+fm(o.from)+(o.to&&o.to!==o.from?"–"+fm(o.to):"")+" ("+days+" діб) · назад "+fm(o.back)+" · <b>приїде "+arrTxt(o)+"</b></div>"))+
-  "<div class='sumline'>сума "+(+o.sum||0)+" ₴"+(!o.paid&&+o.prepay?" · <span style='color:var(--orange)'>передоплата "+nf(+o.prepay)+" ₴, залишок "+nf(restSum(o))+" ₴</span>":"")+(o.type!=="sale"?" · застава "+(+o.dep||0)+" ₴":"")+(o.note?"<br><span style='font-weight:500;font-family:Golos Text'>📝 "+esc(o.note)+"</span>":"")+"</div>"+
-  "<div class='badges'>"+
+  "<div class='sumline'>сума "+(+o.sum||0)+" ₴"+(o.cancel?" · <span style='color:#2f7a24'>отримала "+nf(paidSum(o))+" ₴</span>":!o.paid&&+o.prepay?" · <span style='color:var(--orange)'>передоплата "+nf(+o.prepay)+" ₴, залишок "+nf(restSum(o))+" ₴</span>":"")+(o.type!=="sale"?" · застава "+(+o.dep||0)+" ₴":"")+(o.note?"<br><span style='font-weight:500;font-family:Golos Text'>📝 "+esc(o.note)+"</span>":"")+"</div>"+
+  "<div class='badges'>"+(o.cancel?"<button class='b' data-act='edit' data-id='"+o.id+"'>🔁 Призначити нову дату</button><button class='b del' data-act='del' data-id='"+o.id+"'>Видалити</button></div></div>":
    "<button class='b"+(o.paid?" on":"")+"' data-act='paid' data-id='"+o.id+"'>"+(o.paid?"✓ оплачено":(+o.prepay?"доплатили "+nf(restSum(o))+" ₴":"оплачено"))+"</button>"+
    (o.type!=="sale"?"<button class='b dep"+(o.depTaken?" on":"")+"' data-act='depTaken' data-id='"+o.id+"'>"+(o.depTaken?"✓ застава у нас":"застава не взята")+"</button>":"")+
    "<button class='b"+(o.sent?" on":"")+"' data-act='sent' data-id='"+o.id+"'>"+(o.pickup?(o.sent?"✓ віддала":"віддала"):(o.sent?"✓ відправлено":"відправлено"))+"</button>"+
    (o.type!=="sale"?"<button class='b"+(o.returned?" on":"")+"' data-act='returned' data-id='"+o.id+"'>"+(o.returned?"✓ повернули":"повернули")+"</button>":"")+
    (o.type!=="sale"?"<button class='b dep"+(o.depBack?" on":"")+"' data-act='depBack' data-id='"+o.id+"'>"+(o.depBack?"✓ заставу віддали":"віддати заставу")+"</button>":"")+
    "<button class='b' data-act='edit' data-id='"+o.id+"'>Змінити</button>"+
+   (o.type==="rent"&&!o.returned?"<button class='b' data-act='cancel' data-id='"+o.id+"'>✕ Скасувати оренду</button>":"")+
    "<button class='b del' data-act='del' data-id='"+o.id+"'>Видалити</button>"+
-  "</div></div>";
+  "</div></div>");
 }
 /* запис закритий: оренда повернута і застава віддана (або її не було); продаж відправлено й оплачено */
 function isDone(o){
- if(o.done)return true;
+ if(o.done||o.cancel)return true;
  if(o.type==="rent")return !!(o.returned&&(!+o.dep||o.depBack));
  if(o.type==="sale")return !!(o.sent&&o.paid);
  return false}
 function statusOf(o){
  var t=ymd(today());
  if(o.type==="spend")return "";
+ if(o.cancel)return "<span class='chip bad'>✕ скасовано</span>"+(paidSum(o)?" <span class='chip ok'>"+nf(paidSum(o))+" ₴ лишилось у мене</span>":"");
  if(o.type==="sale")return o.sent?"<span class='chip ok'>✓ відправлено</span>":(o.from&&o.from<t?"<span class='chip bad'>⚠ ще не відправлено</span>":"<span class='chip'>чекає відправки</span>");
  if(o.returned)return "<span class='chip ok'>✓ повернуто</span>"+(+o.dep&&!o.depBack?" <span class='chip cl'>застава ще у мене</span>":"");
  var ship=o.ship||o.from||"",back=o.back||o.to||o.from||"",st=stateOf(o,t);
@@ -540,7 +543,7 @@ function splitClient(o){
  return m?{name:c.replace(m[0],"").replace(/[\s,·]+$/,"").replace(/^[\s,·]+/,"").trim(),phone:m[0].trim()}:{name:c.trim(),phone:""}}
 /* скільки реально отримала за запис: повна сума, або передоплата */
 function paidSum(o){return o.type==="spend"?0:(o.paid?(+o.sum||0):(+o.prepay||0))}
-function restSum(o){return o.type==="spend"?0:Math.max(0,(+o.sum||0)-paidSum(o))}
+function restSum(o){return (o.type==="spend"||o.cancel)?0:Math.max(0,(+o.sum||0)-paidSum(o))}
 function tel(s){return esc(s).replace(/(\+?\d[\d\s\-()]{7,}\d)/g,function(m){return "<a href='tel:"+m.replace(/[^\d+]/g,"")+"'>"+m+"</a>"})}
 function esc(s){return String(s==null?"":s).replace(/[&<>"]/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]})}
 
@@ -559,7 +562,7 @@ function moneyView(){
  var rows=items.filter(function(o){return mk(o.from)===key||(o.type==="rent"&&((o.depTaken&&mk(depTakenDate(o))===key)||(o.depBack&&mk(depBackDate(o))===key)))}).slice().sort(function(a,b){return String(b.from).localeCompare(String(a.from))}).map(function(o){
   var got=paidSum(o),rest=restSum(o),minus=o.type==="spend";
   return "<div class='item' style='border-left-color:"+(minus?"var(--red)":"var(--lime)")+"'><div class='h'><span class='nm' style='font-size:15px'>"+
-   esc(o.type==="spend"?("Витрата: "+(o.note||"")):(o.costume+(o.type==="sale"?" · продаж":" · оренда")))+
+   esc(o.type==="spend"?("Витрата: "+(o.note||"")):(o.costume+(o.cancel?" · скасовано":o.type==="sale"?" · продаж":" · оренда")))+
    "</span><span class='mono'>"+fm(o.from)+"</span></div><div class='sumline'>"+(minus?"−"+(+o.sum||0)+" ₴":(got?"+"+nf(got)+" ₴":"не оплачено "+(+o.sum||0)+" ₴")+(got&&rest?" · <span style='color:var(--orange)'>залишок "+nf(rest)+" ₴</span>":""))+
    (o.type==="rent"&&o.dep?" · застава "+nf(+o.dep)+" ₴ "+(o.depBack?"повернута "+fm(depBackDate(o)):(o.depTaken?"у мене з "+fm(depTakenDate(o)):"не взята")):"")+"</div></div>"}).join("");
  $("#view").innerHTML=head.replace("<h2>Записи за місяць</h2>",analysis(key)+"<h2>Записи за місяць</h2>")+(rows||"<div class='empty'>За цей місяць записів немає.</div>")+
@@ -594,7 +597,7 @@ function invStats(){
  var L=items.filter(function(o){return o.type!=="spend"&&paidSum(o)>0&&o.from}).sort(function(a,b){return String(a.from).localeCompare(String(b.from))});
  L.forEach(function(o){var ls=lines(o),W=0;ls.forEach(function(l){W+=price(l.c)*l.n});var got=paidSum(o);
   ls.forEach(function(l){var x=r[l.c];if(!x)return;var part=W?got*price(l.c)*l.n/W:0;
-   if(!x.first)x.first=o.from;x.earn+=part;if(o.type==="sale")x.sale+=l.n;else x.rent+=l.n;
+   if(!x.first)x.first=o.from;x.earn+=part;if(o.type==="sale")x.sale+=l.n;else if(!o.cancel)x.rent+=l.n;
    if(x.inv>0&&!x.payAt&&x.earn>=x.inv){x.payAt=o.from;x.days=Math.round((pd(o.from)-pd(x.first))/864e5)}})});
  return r}
 function invView(){
@@ -629,7 +632,7 @@ function arriveOf(o){if(o.arrive)return o.arrive;var b=o.back||o.to||o.from;if(!
 function arrTxt(o){var a=arriveOf(o);return a?fm(a)+(o.arriveT?" "+o.arriveT:""):"—"}
 /* де костюм із цього запису в день s: "road" — в дорозі, "rent" — в клієнта, "" — вдома */
 function stateOf(o,s){
- if(o.type!=="rent"||!o.from)return "";
+ if(o.type!=="rent"||!o.from||o.cancel)return "";
  /* «повернули» знімає костюм з оренди; закрита застава сама по собі — ні, тоді діють дати оренди */
  if(o.returned&&s>=(o.returnedAt||ymd(today())))return "";
  /* самовивіз: у клієнта з моменту видачі і доти, доки не натиснуто «отримала» — навіть якщо дата повернення вже минула */
@@ -819,6 +822,7 @@ function openForm(o,pre){
   if(ty==="rent"&&$("#f_to").value&&$("#f_to").value<$("#f_from").value){toast("«Оренда по» раніше за «Оренда з»");$("#f_to").focus();return}
   if(ty!=="spend"&&!(+$("#f_sum").value)&&!confirm("Сума 0 ₴. Зберегти так?"))return;
   var o=ed||{id:uid()};
+  if(o.cancel&&$("#f_from").value!==o.from){o.cancel=false;o.cancelAt=""}
   o.type=$("#f_type").value;o.lines=L.map(function(l){return {c:l.c,n:l.n}});o.costume=label(L);o.name=$("#f_name").value.trim();o.phone=$("#f_phone").value.trim();o.client=(o.name+" "+o.phone).trim();o.rcpt=$("#f_rcpt").value.trim();o.chat=$("#f_chat").value.trim();
   o.city=$("#f_city").value.trim();if(o.type==="rent"&&$("#f_pk").value==="1")o.city="Харків";o.ttn=$("#f_ttn").value.trim();
   o.pickup=(o.type==="rent"&&$("#f_pk").value==="1");if(o.pickup)o.ttn="";
