@@ -225,10 +225,10 @@ function cloudPush(){var k=skey();if(!k||items.length<1)return;clearTimeout(clou
 function cloudPull(){var fx=0;items.forEach(function(o){if(o.prepaid&&!o.prepay&&!o.paid){o.prepay=+o.prepaid;delete o.prepaid;fx++}});if(fx){save();draw()}var k=skey();if(!k)return;
  fetch(CLOUD+"/api/oblik-web?k="+encodeURIComponent(k)).then(function(r){return r.json()}).then(function(j){if(!j.ok)return;
   var seen={};try{seen=JSON.parse(localStorage.getItem("oblik_web_seen")||"{}")}catch(e){}
-  var have={},add=0;items.forEach(function(o){have[o.id]=1});
-  (j.items||[]).forEach(function(o){if(!o||!o.id||seen[o.id])return;seen[o.id]=1;if(!have[o.id]){items.push(o);add++}});
+  var have={},add=0,sl=0;items.forEach(function(o){have[o.id]=1});
+  (j.items||[]).forEach(function(o){if(!o||!o.id||seen[o.id])return;seen[o.id]=1;if(!have[o.id]){items.push(o);add++;if(o.type==="sale")sl++}});
   try{localStorage.setItem("oblik_web_seen",JSON.stringify(seen))}catch(e){}
-  if(add){save();draw();toast("💳 Нова онлайн-бронь: "+add)}else cloudPush()}).catch(function(){})}
+  if(add){save();draw();toast(sl===add?"🛍 Додано продажів: "+sl:"💳 Нова онлайн-бронь: "+(add-sl))}else cloudPush()}).catch(function(){})}
 
 /* 11.12: ключ із посилання #sync= спрацьовує й без перезавантаження; тап по мітці — ввести ключ вручну; одразу надсилаємо */
 window.addEventListener("hashchange",function(){if(/sync=/.test(location.hash)){skey();syncLabel();cloudPull();cloudPush()}});
@@ -272,6 +272,7 @@ function stats(key){
  items.forEach(function(o){
   if(o.type==="spend"){if(mk(o.from)===key)r.out+=+o.sum||0;return}
   if(mk(o.from)===key&&paidSum(o)>0){r.inc+=paidSum(o);if(!o.cancel)r.cnt++}
+  if(o.type==="sale"&&mk(o.from)===key)r.out+=saleCost(o);
   if(o.type==="rent"){
    if(o.depTaken&&mk(depTakenDate(o))===key)r.depIn+=+o.dep||0;
    if(o.depBack&&mk(depBackDate(o))===key)r.depOut+=+o.dep||0;
@@ -279,6 +280,66 @@ function stats(key){
  });
  r.net=r.inc-r.out;return r;
 }
+/* ---------- продаж: закупка + комісії площадок = витрати, решта = чистий прибуток ---------- */
+function feeSum(o){return (o.fees||[]).reduce(function(a,f){return a+(+f.s||0)},0)}
+function saleCost(o){return o.type==="sale"?(+o.cost||0)+feeSum(o):0}
+function saleNet(o){return (+o.sum||0)-saleCost(o)}
+function saleBreak(o){var b=[];if(+o.cost)b.push("закупка −"+nf(+o.cost)+" ₴");(o.fees||[]).forEach(function(f){if(+f.s)b.push(esc(f.n||"комісія")+" −"+nf(+f.s)+" ₴")});return b.join(" · ")}
+function sgn(n){return (n<0?"−":"+")+nf(Math.abs(n))+" ₴"}
+function salesView(){
+ var L=items.filter(function(o){return o.type==="sale"}).sort(function(a,b){return String(b.from).localeCompare(String(a.from))});
+ var T={sum:0,cost:0,fee:0,n:0};L.forEach(function(o){T.sum+=+o.sum||0;T.cost+=+o.cost||0;T.fee+=feeSum(o);T.n+=lines(o).reduce(function(a,l){return a+l.n},0)});
+ var net=T.sum-T.cost-T.fee,inv=T.cost+T.fee;
+ var h="<div class='calhead'><h3>Продаж костюмів</h3></div><div class='msum'>"+
+  "<div class='m net'><b>"+nf(net)+" ₴</b><span>чистий прибуток за весь час</span></div>"+
+  "<div class='m in'><b>"+nf(T.sum)+" ₴</b><span>продала ("+T.n+" шт)</span></div>"+
+  "<div class='m out'><b>"+nf(T.cost)+" ₴</b><span>закупка</span></div>"+
+  "<div class='m dep'><b>"+nf(T.fee)+" ₴</b><span>комісії та оголошення</span></div></div>"+
+  "<button class='btn lime' id='sl_add' type='button'>+ Додати продаж</button>";
+ h+=L.length?L.map(card).join(""):"<div class='empty'>Продажів ще немає.</div>";
+ h+="<p class='mhint'>Ці суми вже враховані у «Гроші»: продаж — у заробітку, закупка й комісії — у витратах. Окремо «Витратою» їх записувати не треба.</p>";
+ $("#view").innerHTML=h;$("#sl_add").onclick=function(){saleForm(null)};bindActs($("#view"))}
+function saleForm(o){
+ ed=o||null;var ret=(tab==="form"?formRet:tab);formRet=ret;
+ var d=o||{from:ymd(today()),paid:true,sent:false},ln=lines(d)[0]||{},dead=false;
+ var F=(d.fees&&d.fees.length?d.fees:[{n:"Шафа",s:""},{n:"OLX",s:""}]).map(function(f){return {n:f.n,s:f.s}});
+ try{if(!(history.state&&history.state.f))history.pushState({f:1},"")}catch(e){}
+ tab="form";drawTabs();$("#fab").hidden=true;var v=$("#view");
+ v.innerHTML="<div class='add'><h3 style='margin:0'>"+(o?"Змінити продаж":"Новий продаж")+"</h3>"+
+  "<label>Що продала</label><input id='p_name' type='text' list='p_dl' placeholder='напр. Ельф, зелений комплект'><datalist id='p_dl'>"+COST.map(function(c){return "<option value=\""+esc(c)+"\">"}).join("")+"</datalist>"+
+  "<div class='row2'><div><label>Кількість</label><input id='p_n' type='number' min='1' inputmode='numeric'></div><div><label>Дата продажу</label><input id='p_from' type='date'></div></div>"+
+  "<div class='row2'><div><label>Купила за, ₴ (усього)</label><input id='p_cost' type='number' inputmode='numeric' placeholder='0'></div><div><label>Продала за, ₴ (усього)</label><input id='p_sum' type='number' inputmode='numeric' placeholder='0'></div></div>"+
+  "<label>Комісії та оголошення, ₴</label><div id='p_fees'></div><button class='btn ghost' id='p_addfee' type='button' style='margin-top:10px;padding:12px;min-height:46px;font-size:14px'>+ Ще комісія</button>"+
+  "<div class='note' style='font-size:17px;font-weight:700'>Чистий прибуток: <span id='p_net'></span></div>"+
+  "<label>Де продала</label><input id='p_chat' type='text' placeholder='Шафа, OLX, Instagram…'>"+
+  "<label>Покупець (можна не писати)</label><input id='p_cl' type='text'>"+
+  "<label>ТТН</label><input id='p_ttn' type='text' inputmode='numeric'>"+
+  "<label class='chk'><input id='p_paid' type='checkbox'> Гроші отримала</label><label class='chk'><input id='p_sent' type='checkbox'> Відправила</label>"+
+  "<label>Нотатка</label><textarea id='p_note'></textarea>"+
+  "<button class='btn lime' id='p_save' type='button'>Зберегти продаж</button><button class='btn ghost' id='p_cancel' type='button'>Скасувати, не зберігати</button>"+
+  (o?"<button class='btn red' id='p_del' type='button'>Видалити запис</button>":"")+"</div>";
+ $("#p_name").value=o?(ln.c||o.costume||""):"";$("#p_n").value=ln.n||1;$("#p_from").value=d.from||"";$("#p_cost").value=d.cost||"";$("#p_sum").value=d.sum||"";
+ $("#p_chat").value=d.chat||"";$("#p_cl").value=d.client||"";$("#p_ttn").value=d.ttn||"";$("#p_paid").checked=!!d.paid;$("#p_sent").checked=!!d.sent;$("#p_note").value=d.note||"";
+ function num(id){return Math.max(0,+$(id).value||0)}
+ function net(){var n=num("#p_sum")-num("#p_cost")-feeSum({fees:F}),e=$("#p_net");e.textContent=nf(n)+" ₴";e.style.color=n<0?"var(--red)":"#2f7a24"}
+ function drawFees(){$("#p_fees").innerHTML=F.map(function(f,i){return "<div class='row2' style='margin-top:8px'><div><input type='text' data-fn='"+i+"' value='"+esc(f.n||"").replace(/'/g,"&#39;")+"' placeholder='за що' aria-label='За що комісія'></div><div><input type='number' inputmode='numeric' data-fs='"+i+"' value='"+(f.s||"")+"' placeholder='0' aria-label='Сума комісії'></div></div>"}).join("");
+  v.querySelectorAll("[data-fn]").forEach(function(e){e.oninput=function(){F[+e.dataset.fn].n=e.value}});
+  v.querySelectorAll("[data-fs]").forEach(function(e){e.oninput=function(){F[+e.dataset.fs].s=Math.max(0,+e.value||0);net()}});net()}
+ drawFees();$("#p_sum").oninput=net;$("#p_cost").oninput=net;
+ $("#p_addfee").onclick=function(){F.push({n:"",s:""});drawFees()};
+ window.scrollTo({top:v.getBoundingClientRect().top+window.pageYOffset-8,behavior:"smooth"});
+ function out(){if(dead)return;dead=true;tab=ret;draw();try{if(history.state&&history.state.f)history.back()}catch(e){}}
+ $("#p_cancel").onclick=out;
+ if(o)$("#p_del").onclick=function(){if(this.dataset.sure){items=items.filter(function(x){return x.id!==o.id});save();out();toast("Видалено")}else{this.dataset.sure=1;this.textContent="Точно видалити? Натисни ще раз"}};
+ $("#p_save").onclick=function(){
+  var nm=$("#p_name").value.trim();if(!nm){toast("Напиши, що продала");$("#p_name").focus();return}
+  if(!$("#p_from").value){toast("Вкажи дату");$("#p_from").focus();return}
+  if(!num("#p_sum")){toast("Вкажи, за скільки продала");$("#p_sum").focus();return}
+  var x=o||{id:uid()};x.type="sale";x.lines=[{c:nm,n:Math.max(1,Math.round(num("#p_n"))||1)}];x.costume=label(x.lines);
+  x.from=$("#p_from").value;x.sum=num("#p_sum");x.cost=num("#p_cost");x.fees=F.filter(function(f){return +f.s>0}).map(function(f){return {n:(f.n||"").trim()||"комісія",s:+f.s}});
+  x.chat=$("#p_chat").value.trim();var cl=$("#p_cl").value.trim();if(cl!==(x.client||"")){x.client=cl;delete x.name;delete x.phone}x.ttn=$("#p_ttn").value.trim();x.note=$("#p_note").value.trim();
+  var wasPaid=!!x.paid;x.paid=$("#p_paid").checked;if(x.paid)x.prepay=0;x.sent=$("#p_sent").checked;
+  if(!o)items.push(x);save();out();toast(o?"Оновлено":"Продаж додано")}}
 function onHand(){var d=0;items.forEach(function(o){if(o.type==="rent"&&o.depTaken&&!o.depBack)d+=+o.dep||0});return d}
 function money(){
  var md=(tab==="money"||tab==="earn"||tab==="spend")?mcur:today(),key=mk(ymd(md)),r=stats(key),nm=md.toLocaleDateString("uk-UA",{month:"long"});
@@ -335,7 +396,7 @@ function analysis(key){
  COST.forEach(function(c){by[c]={ord:0,units:0,inc:0,rentD:0,roadD:0,cap:st[c]*nd}});
  var e=earnStats(key);
  items.forEach(function(o){if(o.type==="spend"||o.cancel||mk(o.from)!==key)return;
-  if(o.type==="sale"){T.sale++;return}
+  if(o.type==="sale"){T.sale++;if(paidSum(o)>0){T.sp=(T.sp||0)+1;T.ss=(T.ss||0)+paidSum(o)}return}
   T.ord++;if(o.pickup)T.pick++;else T.post++;if(restSum(o)>0)T.unpaid++;
   var seen={};lines(o).forEach(function(l){var x=by[l.c];if(!x)return;x.units+=l.n;T.units+=l.n;if(!seen[l.c]){x.ord++;seen[l.c]=1}})});
  for(var d=1;d<=nd;d++){var s=ymd(new Date(y,m,d));
@@ -344,7 +405,7 @@ function analysis(key){
  var pct=function(v,c){return c?Math.round(v*100/c):0};
  var h="<h2>Аналіз місяця</h2><div class='msum'>"+
   "<div class='m'><b>"+T.ord+"</b><span>оренд (костюмів: "+T.units+")</span></div>"+
-  "<div class='m'><b>"+(e.cnt?nf(Math.round(e.tot/e.cnt)):0)+" ₴</b><span>середній чек</span></div>"+
+  "<div class='m'><b>"+(e.cnt>(T.sp||0)?nf(Math.round((e.tot-(T.ss||0))/(e.cnt-(T.sp||0)))):0)+" ₴</b><span>середній чек</span></div>"+
   "<div class='m'><b>"+T.post+" / "+T.pick+"</b><span>поштою / самовивіз</span></div>"+
   "<div class='m'><b>"+T.sale+"</b><span>продажів</span></div>"+
   "<div class='m rd'><b>"+T.rentD+"</b><span>костюмо-днів в оренді</span></div>"+
@@ -359,15 +420,18 @@ function analysis(key){
 function spendView(){
  var key=mk(ymd(mcur)),tk=mk(ymd(today()));
  var L=items.filter(function(o){return o.type==="spend"&&mk(o.from)===key}).sort(function(a,b){return String(b.from).localeCompare(String(a.from))});
- var tot=L.reduce(function(a,o){return a+(+o.sum||0)},0);
+ var SL=items.filter(function(o){return saleCost(o)>0&&mk(o.from)===key});
+ var tot=L.reduce(function(a,o){return a+(+o.sum||0)},0)+SL.reduce(function(a,o){return a+saleCost(o)},0);
  var h="<div class='calhead'><button type='button' id='sp'>‹</button><h3>Витрати · "+mname(key)+"</h3><button type='button' id='sn'>›</button></div>"+
-  "<div class='msum'><div class='m out'><b>"+nf(tot)+" ₴</b><span>всього ("+L.length+")</span></div></div>"+
+  "<div class='msum'><div class='m out'><b>"+nf(tot)+" ₴</b><span>всього ("+(L.length+SL.length)+")</span></div></div>"+
   "<div class='add'><label>Сума, ₴</label><input id='s_sum' type='number' inputmode='numeric' placeholder='0'>"+
   "<label>На що</label><input id='s_note' type='text' placeholder='напр. доставка Нова пошта, хімчистка'>"+
   "<label>Дата</label><input id='s_date' type='date' value='"+(key===tk?ymd(today()):key+"-01")+"'>"+
   "<button class='btn lime' id='s_add' type='button'>+ Додати витрату</button></div>"+
-  (L.length?L.map(card).join(""):"<div class='empty'>Витрат за цей місяць немає.</div>");
+  (SL.length?"<h2>Закупка й комісії продажів</h2><div class='plist'>"+SL.map(function(o){return "<button type='button' class='pay' data-sale='"+o.id+"'><span class='pd'>"+fm(o.from)+"</span>"+stImg(o.costume,"pst")+"<span class='pt'><b>"+esc(o.costume)+"</b><small>"+saleBreak(o)+"</small></span><span class='pv' style='color:var(--red)'>−"+nf(saleCost(o))+" ₴</span></button>"}).join("")+"</div>":"")+
+  (L.length?L.map(card).join(""):SL.length?"":"<div class='empty'>Витрат за цей місяць немає.</div>");
  $("#view").innerHTML=h;
+ $("#view").querySelectorAll("[data-sale]").forEach(function(b){b.onclick=function(){openForm(items.filter(function(o){return o.id===b.dataset.sale})[0])}});
  $("#sp").onclick=function(){mcur=new Date(mcur.getFullYear(),mcur.getMonth()-1,1);draw()};
  $("#sn").onclick=function(){mcur=new Date(mcur.getFullYear(),mcur.getMonth()+1,1);draw()};
  $("#view").querySelectorAll("[data-act]").forEach(function(b){b.onclick=function(){
@@ -391,7 +455,7 @@ function depView(){
 
 /* ---------- вкладки ---------- */
 var TABS=[{id:"cal",n:"Календар"},{id:"bal",n:"Баланс"},{id:"now",n:"В роботі",f:function(o){return o.type!=="spend"&&!isDone(o)}},
- {id:"all",n:"Усі записи",f:function(){return true}},{id:"money",n:"Гроші"},{id:"inv",n:"Вкладення"}];
+ {id:"all",n:"Усі записи",f:function(){return true}},{id:"money",n:"Гроші"},{id:"sales",n:"Продажі",f:function(o){return o.type==="sale"}},{id:"inv",n:"Вкладення"}];
 function drawTabs(){
  $("#tabs").innerHTML="";
  TABS.forEach(function(t){
@@ -501,11 +565,11 @@ function card(o){
  var days=(o.from&&o.to)?Math.max(1,Math.round((pd(o.to)-pd(o.from))/864e5)):0;
  return "<div class='item"+(o.type==="sale"?" sale":"")+"' style='border-left-color:"+clr(o.costume)+"'>"+stImg(o.costume)+
   "<div class='h'><span class='nm'>"+esc(o.costume)+(o.type==="sale"?" · продаж":"")+"</span><span class='mono'>"+(o.pickup?"самовивіз":(o.city||""))+"</span></div>"+
-  "<div class='sub'>"+tel(o.client||"без імені")+(o.chat?" · 💬 "+esc(o.chat):"")+(o.pickup?" · віддаю сама":"")+(o.ttn?" · ТТН "+esc(o.ttn):"")+(o.addr&&!o.pickup?"<br>📦 "+esc(o.addr)+(o.rcpt?" · "+esc(o.rcpt):""):"")+"</div>"+(statusOf(o)||"")+
+  "<div class='sub'>"+(o.type==="sale"&&!o.client?"продано":tel(o.client||"без імені"))+(o.chat?" · 💬 "+esc(o.chat):"")+(o.pickup?" · віддаю сама":"")+(o.ttn?" · ТТН "+esc(o.ttn):"")+(o.addr&&!o.pickup?"<br>📦 "+esc(o.addr)+(o.rcpt?" · "+esc(o.rcpt):""):"")+"</div>"+(statusOf(o)||"")+
   (o.type==="sale"?"<div class='dates'>дата: "+fm(o.from)+"</div>":
    (o.pickup?"<div class='dates'>самовивіз · віддаю "+fm(o.ship||o.from)+(o.shipT?" о "+o.shipT:"")+" · оренда "+fm(o.from)+(o.to&&o.to!==o.from?"–"+fm(o.to):"")+" ("+days+" діб) · повернення "+arrTxt(o)+"</div>":
    "<div class='dates'>відправка "+fm(o.ship)+(o.shipT?" о "+o.shipT:"")+" · оренда "+fm(o.from)+(o.to&&o.to!==o.from?"–"+fm(o.to):"")+" ("+days+" діб) · назад "+fm(o.back)+" · <b>приїде "+arrTxt(o)+"</b></div>"))+
-  "<div class='sumline'>сума "+(+o.sum||0)+" ₴"+(o.cancel?" · <span style='color:#2f7a24'>отримала "+nf(paidSum(o))+" ₴</span>":!o.paid&&+o.prepay?" · <span style='color:var(--orange)'>передоплата "+nf(+o.prepay)+" ₴, залишок "+nf(restSum(o))+" ₴</span>":"")+(o.type!=="sale"?" · застава "+(+o.dep||0)+" ₴":"")+(o.note?"<br><span style='font-weight:500;font-family:Golos Text'>📝 "+esc(o.note)+"</span>":"")+"</div>"+
+  "<div class='sumline'>сума "+(+o.sum||0)+" ₴"+(o.cancel?" · <span style='color:#2f7a24'>отримала "+nf(paidSum(o))+" ₴</span>":!o.paid&&+o.prepay?" · <span style='color:var(--orange)'>передоплата "+nf(+o.prepay)+" ₴, залишок "+nf(restSum(o))+" ₴</span>":"")+(o.type!=="sale"?" · застава "+(+o.dep||0)+" ₴":(saleCost(o)?"<br><span style='font-weight:500;font-family:Golos Text'>"+saleBreak(o)+"</span><br><span style='color:"+(saleNet(o)<0?"var(--red)":"#2f7a24")+"'>чистими "+sgn(saleNet(o))+"</span>":""))+(o.note?"<br><span style='font-weight:500;font-family:Golos Text'>📝 "+esc(o.note)+"</span>":"")+"</div>"+
   "<div class='badges'>"+(o.cancel?"<button class='b' data-act='edit' data-id='"+o.id+"'>🔁 Призначити нову дату</button><button class='b del' data-act='del' data-id='"+o.id+"'>Видалити</button></div></div>":
    "<button class='b"+(o.paid?" on":"")+"' data-act='paid' data-id='"+o.id+"'>"+(o.paid?"✓ оплачено":(+o.prepay?"доплатили "+nf(restSum(o))+" ₴":"оплачено"))+"</button>"+
    (o.type!=="sale"?"<button class='b dep"+(o.depTaken?" on":"")+"' data-act='depTaken' data-id='"+o.id+"'>"+(o.depTaken?"✓ застава у нас":"застава не взята")+"</button>":"")+
@@ -563,7 +627,7 @@ function moneyView(){
   var got=paidSum(o),rest=restSum(o),minus=o.type==="spend";
   return "<div class='item' style='border-left-color:"+(minus?"var(--red)":"var(--lime)")+"'><div class='h'><span class='nm' style='font-size:15px'>"+
    esc(o.type==="spend"?("Витрата: "+(o.note||"")):(o.costume+(o.cancel?" · скасовано":o.type==="sale"?" · продаж":" · оренда")))+
-   "</span><span class='mono'>"+fm(o.from)+"</span></div><div class='sumline'>"+(minus?"−"+(+o.sum||0)+" ₴":(got?"+"+nf(got)+" ₴":"не оплачено "+(+o.sum||0)+" ₴")+(got&&rest?" · <span style='color:var(--orange)'>залишок "+nf(rest)+" ₴</span>":""))+
+   "</span><span class='mono'>"+fm(o.from)+"</span></div><div class='sumline'>"+(minus?"−"+(+o.sum||0)+" ₴":(got?"+"+nf(got)+" ₴":"не оплачено "+(+o.sum||0)+" ₴")+(saleCost(o)?"<br><span style='font-weight:500;font-family:Golos Text'>"+saleBreak(o)+"</span><br>чистими "+sgn(saleNet(o)):"")+(got&&rest?" · <span style='color:var(--orange)'>залишок "+nf(rest)+" ₴</span>":""))+
    (o.type==="rent"&&o.dep?" · застава "+nf(+o.dep)+" ₴ "+(o.depBack?"повернута "+fm(depBackDate(o)):(o.depTaken?"у мене з "+fm(depTakenDate(o)):"не взята")):"")+"</div></div>"}).join("");
  $("#view").innerHTML=head.replace("<h2>Записи за місяць</h2>",analysis(key)+"<h2>Записи за місяць</h2>")+(rows||"<div class='empty'>За цей місяць записів немає.</div>")+
   "<p class='note'>Застава — окремо: може бути ще не взята, взята готівкою або йти накладеним платежем. Застави не є доходом, ми їх повертаємо.</p>";
@@ -724,6 +788,7 @@ function overbook(o){
 /* ---------- форма ---------- */
 var formRet="cal";
 function openForm(o,pre){
+ if(o&&o.type==="sale")return saleForm(o);
  ed=o||null;var ret=(tab==="form"?"cal":tab);formRet=ret;
  var d=o||{type:"rent",lines:[{c:"Щур",n:1}],from:(pre&&pre.from)||ymd(today()),to:(pre&&pre.from)||"",paid:true};
  try{if(!(history.state&&history.state.f))history.pushState({f:1},"")}catch(e){}
@@ -763,7 +828,7 @@ function openForm(o,pre){
   $("#f_chips").querySelectorAll(".chp").forEach(function(b){b.onclick=function(){$("#f_chat").value=(b.classList.contains("on")?"":b.dataset.c);drawChips()}})}
  drawChips();$("#f_chat").oninput=drawChips;
  function drawT(){$("#f_tseg").querySelectorAll("button").forEach(function(b){b.classList.toggle("on",b.dataset.v===$("#f_type").value)})}
- $("#f_tseg").querySelectorAll("button").forEach(function(b){b.onclick=function(){$("#f_type").value=b.dataset.v;drawT();sync()}});drawT();
+ $("#f_tseg").querySelectorAll("button").forEach(function(b){b.onclick=function(){if(b.dataset.v==="sale")return saleForm(o||null);$("#f_type").value=b.dataset.v;drawT();sync()}});drawT();
  function drawSeg(){$("#f_pkseg").querySelectorAll("button").forEach(function(b){b.classList.toggle("on",b.dataset.v===$("#f_pk").value)})}
  $("#f_pkseg").querySelectorAll("button").forEach(function(b){b.onclick=function(){$("#f_pk").value=b.dataset.v;drawSeg();$("#f_pk").onchange()}});drawSeg();
  $("#f_from").value=d.from||"";$("#f_to").value=d.to||"";$("#f_ship").value=d.ship||"";$("#f_shipT").value=d.shipT||"";$("#f_back").value=d.back||"";$("#f_arr").value=d.arrive||"";$("#f_arrT").value=d.arriveT||"";
@@ -840,7 +905,7 @@ function openForm(o,pre){
 }
 
 function draw(){
- $("#fab").hidden=false;drawTabs();money();balTop();syncLabel();
+ $("#fab").hidden=(tab==="sales");drawTabs();money();balTop();syncLabel();
  if(tab==="cal")calendar();
  else if(tab==="bal")balView();
  else if(tab==="st")stView();
@@ -850,6 +915,7 @@ function draw(){
  else if(tab==="now")list(function(o){return o.type!=="spend"&&!isDone(o)},{search:true});
  else if(tab==="all")list(function(){return true},{search:true,desc:true,backup:true});
  else if(tab==="money")moneyView();
+ else if(tab==="sales")salesView();
  else if(tab==="inv")invView();
 }
 $("#fab").onclick=function(){openForm(null)};
