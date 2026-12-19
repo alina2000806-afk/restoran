@@ -225,10 +225,10 @@ function cloudPush(){var k=skey();if(!k||items.length<1)return;clearTimeout(clou
 function cloudPull(){var fx=0;items.forEach(function(o){if(o.prepaid&&!o.prepay&&!o.paid){o.prepay=+o.prepaid;delete o.prepaid;fx++}});if(fx){save();draw()}var k=skey();if(!k)return;
  fetch(CLOUD+"/api/oblik-web?k="+encodeURIComponent(k)).then(function(r){return r.json()}).then(function(j){if(!j.ok)return;
   var seen={};try{seen=JSON.parse(localStorage.getItem("oblik_web_seen")||"{}")}catch(e){}
-  var have={},add=0,sl=0;items.forEach(function(o){have[o.id]=1});
-  (j.items||[]).forEach(function(o){if(!o||!o.id||seen[o.id])return;seen[o.id]=1;if(!have[o.id]){items.push(o);add++;if(o.type==="sale")sl++}});
+  var have={},add=0,sl=0,sp=0;items.forEach(function(o){have[o.id]=1});
+  (j.items||[]).forEach(function(o){if(!o||!o.id||seen[o.id])return;seen[o.id]=1;if(!have[o.id]){items.push(o);add++;if(o.type==="sale")sl++;if(o.type==="spend")sp++}});
   try{localStorage.setItem("oblik_web_seen",JSON.stringify(seen))}catch(e){}
-  if(add){save();draw();toast(sl===add?"🛍 Додано продажів: "+sl:"💳 Нова онлайн-бронь: "+(add-sl))}else cloudPush()}).catch(function(){})}
+  if(add){save();draw();toast(add>sl+sp?"💳 Нова онлайн-бронь: "+(add-sl-sp):sl?"🛍 Додано продажів: "+sl:"📣 Додано витрати на рекламу")}else cloudPush()}).catch(function(){})}
 
 /* 11.12: ключ із посилання #sync= спрацьовує й без перезавантаження; тап по мітці — ввести ключ вручну; одразу надсилаємо */
 window.addEventListener("hashchange",function(){if(/sync=/.test(location.hash)){skey();syncLabel();cloudPull();cloudPush()}});
@@ -459,6 +459,7 @@ var TABS=[{id:"cal",n:"Календар"},{id:"bal",n:"Баланс"},{id:"now",
 function drawTabs(){
  $("#tabs").innerHTML="";
  TABS.forEach(function(t){
+  if(t.id==="sales")return;
   var b=document.createElement("button");b.className="tab";b.type="button";b.setAttribute("role","tab");
   b.setAttribute("aria-selected",(tab===t.id||(tab==="st"&&t.id==="bal")||((tab==="earn"||tab==="deps"||tab==="spend")&&t.id==="money"))?"true":"false");
   var c=t.f?items.filter(t.f).length:0;
@@ -727,9 +728,10 @@ function balTiles(t){
   "<div class='m rd' data-k='rent' style='cursor:pointer'><b>"+t.rent+"</b><span>в оренді ›</span></div>"+
   "<div class='m al' data-k='all'><b>"+t.all+"</b><span>всього костюмів</span></div>"}
 function balTop(){
- $("#bal").innerHTML=balTiles(totals(counts(ymd(today()))));
- $("#bal").onclick=function(e){var m=e.target.closest(".m"),k=m&&m.dataset.k;
-  if(k==="road"||k==="rent"){fk=k;fd=ymd(today());tab="st"}else tab="bal";draw()}}
+ var L=items.filter(function(o){return o.type==="sale"});
+ var net=L.reduce(function(a,o){return a+saleNet(o)},0);
+ $("#bal").innerHTML="<button type='button' id='sales_big' style='grid-column:1/-1;display:flex;justify-content:space-between;align-items:center;gap:12px;width:100%;min-height:76px;padding:16px 20px;border:3px solid #141414;border-radius:20px;background:#141414;color:#E4FF5E;font:800 24px/1.1 inherit;font-family:inherit;box-shadow:6px 6px 0 #EC4F8F;cursor:pointer'><span>🛍 Продажі"+(L.length?" · "+L.length:"")+"</span><span style='font-size:18px'>"+nf(net)+" ₴ ›</span></button>";
+ $("#bal").onclick=function(e){if(!e.target.closest("#sales_big"))return;tab="sales";q="";draw();$("#view").scrollIntoView({behavior:"smooth"})}}
 function stView(){
  var title=(fk==="road"?"В дорозі":"В оренді")+" · "+pd(fd).toLocaleDateString("uk-UA",{day:"numeric",month:"long"});
  list(function(o){return stateOf(o,fd)===fk});
