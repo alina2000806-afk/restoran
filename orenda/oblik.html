@@ -268,13 +268,12 @@ function nf(n){return (n||0).toLocaleString("uk-UA")}
 function mname(key){var a=key.split("-");return new Date(+a[0],+a[1]-1,1).toLocaleDateString("uk-UA",{month:"long",year:"numeric"})}
 function depTakenDate(o){return o.depTakenAt||o.ship||o.from||""}
 function depBackDate(o){return o.depBackAt||o.back||o.to||""}
-/* підсумки місяця: дохід — оплачені оренди за датою оренди і продажі за датою продажу */
+/* підсумки місяця: дохід — оплачені оренди (за датою оренди) і чистий прибуток оплачених продажів; витрати — лише записи «Витрата» */
 function stats(key){
  var r={inc:0,out:0,depIn:0,depOut:0,cnt:0};
  items.forEach(function(o){
   if(o.type==="spend"){if(mk(o.from)===key)r.out+=+o.sum||0;return}
-  if(mk(o.from)===key&&paidSum(o)>0){r.inc+=paidSum(o);if(!o.cancel)r.cnt++}
-  if(o.type==="sale"&&mk(o.from)===key)r.out+=saleCost(o);
+  if(mk(o.from)===key&&isGot(o)){r.inc+=earned(o);if(!o.cancel)r.cnt++}
   if(o.type==="rent"){
    if(o.depTaken&&mk(depTakenDate(o))===key)r.depIn+=+o.dep||0;
    if(o.depBack&&mk(depBackDate(o))===key)r.depOut+=+o.dep||0;
@@ -282,7 +281,10 @@ function stats(key){
  });
  r.net=r.inc-r.out;return r;
 }
-/* ---------- продаж: закупка + комісії площадок = витрати, решта = чистий прибуток ---------- */
+/* ---------- продаж: сума − закупка − комісії = чистий прибуток. У дохід іде лише він, у витрати не йде нічого (Аліна 19.12) ---------- */
+function isGot(o){return o.type==="sale"?(!!o.paid&&+o.sum>0):paidSum(o)>0}
+function earned(o){return o.type==="sale"?(isGot(o)?saleNet(o):0):paidSum(o)}
+function waiting(o){return o.type==="sale"?((!o.paid&&!o.cancel&&+o.sum>0)?saleNet(o):0):restSum(o)}
 function feeSum(o){return (o.fees||[]).reduce(function(a,f){return a+(+f.s||0)},0)}
 function saleCost(o){return o.type==="sale"?(+o.cost||0)+feeSum(o):0}
 function saleNet(o){return (+o.sum||0)-saleCost(o)}
@@ -291,15 +293,15 @@ function sgn(n){return (n<0?"−":"+")+nf(Math.abs(n))+" ₴"}
 function salesView(){
  var L=items.filter(function(o){return o.type==="sale"}).sort(function(a,b){return String(b.from).localeCompare(String(a.from))});
  var T={sum:0,cost:0,fee:0,n:0};L.forEach(function(o){T.sum+=+o.sum||0;T.cost+=+o.cost||0;T.fee+=feeSum(o);T.n+=lines(o).reduce(function(a,l){return a+l.n},0)});
- var net=T.sum-T.cost-T.fee,inv=T.cost+T.fee;
+ var net=T.sum-T.cost-T.fee,wt=L.reduce(function(a,o){return a+waiting(o)},0);
  var h="<div class='calhead'><h3>Продаж костюмів</h3></div><div class='msum'>"+
-  "<div class='m net'><b>"+nf(net)+" ₴</b><span>чистий прибуток за весь час</span></div>"+
+  "<div class='m net'><b>"+nf(net)+" ₴</b><span>чистий прибуток за весь час"+(wt?"<br>з них чекаю оплату: "+nf(wt)+" ₴":"")+"</span></div>"+
   "<div class='m in'><b>"+nf(T.sum)+" ₴</b><span>продала ("+T.n+" шт)</span></div>"+
   "<div class='m out'><b>"+nf(T.cost)+" ₴</b><span>закупка</span></div>"+
   "<div class='m dep'><b>"+nf(T.fee)+" ₴</b><span>комісії та оголошення</span></div></div>"+
   "<button class='btn lime' id='sl_add' type='button'>+ Додати продаж</button>";
  h+=L.length?L.map(card).join(""):"<div class='empty'>Продажів ще немає.</div>";
- h+="<p class='mhint'>Ці суми вже враховані у «Гроші»: продаж — у заробітку, закупка й комісії — у витратах. Окремо «Витратою» їх записувати не треба.</p>";
+ h+="<p class='mhint'>У «Гроші» йде лише чистий прибуток і лише після оплати. Закупка й комісії у витрати не потрапляють.</p>";
  $("#view").innerHTML=h;$("#sl_add").onclick=function(){saleForm(null)};bindActs($("#view"))}
 function saleForm(o){
  ed=o||null;var ret=(tab==="form"?formRet:tab);formRet=ret;
@@ -358,9 +360,9 @@ function money(){
 function earnStats(key){
  var by={},tot=0,cnt=0;
  items.forEach(function(o){
-  if(o.type==="spend"||mk(o.from)!==key||paidSum(o)<=0)return;
+  if(o.type==="spend"||mk(o.from)!==key||!isGot(o))return;
   var L=lines(o),W=0;L.forEach(function(l){W+=price(l.c)*l.n});
-  var got=paidSum(o);if(!o.cancel)cnt++;tot+=got;
+  var got=earned(o);if(!o.cancel)cnt++;tot+=got;
   L.forEach(function(l){var x=by[l.c]||(by[l.c]={rent:0,sale:0,sum:0});
    if(o.type==="sale")x.sale+=l.n;else if(!o.cancel)x.rent+=l.n;
    x.sum+=W?got*price(l.c)*l.n/W:0});
@@ -370,23 +372,23 @@ function earnView(){
  var key=mk(ymd(mcur)),e=earnStats(key),names=Object.keys(e.by).sort(function(a,b){return e.by[b].sum-e.by[a].sum});
  var h="<div class='calhead'><button type='button' id='ep'>‹</button><h3>Заробила · "+mname(key)+"</h3><button type='button' id='en'>›</button></div>"+
   "<div class='msum'><div class='m in'><b>"+nf(e.tot)+" ₴</b><span>всього ("+e.cnt+" зам.)</span></div></div>";
- var pays=items.filter(function(o){return o.type!=="spend"&&paidSum(o)>0&&mk(o.from)===key}).sort(function(a,b){return String(a.from).localeCompare(String(b.from))});
- var unpaid=items.filter(function(o){return o.type!=="spend"&&restSum(o)>0&&mk(o.from)===key});
+ var pays=items.filter(function(o){return o.type!=="spend"&&isGot(o)&&mk(o.from)===key}).sort(function(a,b){return String(a.from).localeCompare(String(b.from))});
+ var unpaid=items.filter(function(o){return o.type!=="spend"&&waiting(o)>0&&mk(o.from)===key});
  if(!names.length)h+="<div class='empty'>За цей місяць оплачених замовлень немає.</div>";
  if(pays.length){h+="<h2>Кожна оплата</h2><div class='plist'>"+pays.map(function(o){
    return "<button type='button' class='pay' data-edit='"+o.id+"'><span class='pd'>"+fm(o.from)+"</span>"+stImg(o.costume,"pst")+
-    "<span class='pt'><b>"+esc(o.costume)+(o.type==="sale"?" · продаж":"")+"</b><small>"+esc(o.client||"без імені")+(o.chat?" · "+esc(o.chat):"")+
-    (o.type==="rent"&&o.to&&o.to!==o.from?" · "+fm(o.from)+"–"+fm(o.to):"")+(o.cancel?" · <span style='color:var(--red)'>скасовано, передоплата лишилась</span>":!o.paid?" · <span style='color:var(--orange)'>передоплата, залишок "+nf(restSum(o))+" ₴</span>":"")+"</small></span><span class='pv'>+"+nf(paidSum(o))+" ₴</span></button>"}).join("")+
+    "<span class='pt'><b>"+esc(o.costume)+(o.type==="sale"?" · продаж":"")+"</b><small"+(o.type==="sale"?" style='white-space:normal'":"")+">"+(o.type==="sale"?"продала за "+nf(+o.sum)+" ₴"+(saleBreak(o)?" · "+saleBreak(o):""):esc(o.client||"без імені"))+(o.chat?" · "+esc(o.chat):"")+
+    (o.type==="rent"&&o.to&&o.to!==o.from?" · "+fm(o.from)+"–"+fm(o.to):"")+(o.cancel?" · <span style='color:var(--red)'>скасовано, передоплата лишилась</span>":!o.paid?" · <span style='color:var(--orange)'>передоплата, залишок "+nf(restSum(o))+" ₴</span>":"")+"</small></span><span class='pv'>"+sgn(earned(o))+"</span></button>"}).join("")+
    "<div class='pay tot'><span class='pt'><b>Разом</b></span><span class='pv'>"+nf(e.tot)+" ₴</span></div></div>"}
  if(unpaid.length)h+="<h2>Ще мають доплатити</h2><div class='plist'>"+unpaid.map(function(o){
    return "<button type='button' class='pay' data-edit='"+o.id+"'><span class='pd'>"+fm(o.from)+"</span>"+stImg(o.costume,"pst")+
-    "<span class='pt'><b>"+esc(o.costume)+"</b><small>"+esc(o.client||"без імені")+(+o.prepay?" · передоплата "+nf(+o.prepay)+" з "+nf(+o.sum||0)+" ₴":"")+"</small></span><span class='pv' style='color:var(--orange)'>"+nf(restSum(o))+" ₴</span></button>"}).join("")+
-   "<div class='pay tot' style='background:#FFE1C2'><span class='pt'><b>Разом чекаю</b></span><span class='pv'>"+nf(unpaid.reduce(function(a,o){return a+restSum(o)},0))+" ₴</span></div></div>";
+    "<span class='pt'><b>"+esc(o.costume)+"</b><small>"+(o.type==="sale"?"продаж, чистими":esc(o.client||"без імені"))+(o.type!=="sale"&&+o.prepay?" · передоплата "+nf(+o.prepay)+" з "+nf(+o.sum||0)+" ₴":"")+"</small></span><span class='pv' style='color:var(--orange)'>"+nf(waiting(o))+" ₴</span></button>"}).join("")+
+   "<div class='pay tot' style='background:#FFE1C2'><span class='pt'><b>Разом чекаю</b></span><span class='pv'>"+nf(unpaid.reduce(function(a,o){return a+waiting(o)},0))+" ₴</span></div></div>";
  if(names.length)h+="<h2>По костюмах</h2>";
  names.forEach(function(c){var x=e.by[c];
   h+="<div class='bcard'>"+(stKey(c)?"<img src='media/st/"+stKey(c)+".png' alt=''>":"")+"<div><div class='bn'>"+esc(c)+"</div><div class='bs'>"+
    (x.rent?"оренд: "+x.rent+" шт":"")+(x.rent&&x.sale?" · ":"")+(x.sale?"продаж: "+x.sale+" шт":"")+"</div></div><div class='bh'>"+nf(Math.round(x.sum))+" ₴</div></div>"});
- h+="<p class='mhint'>Дата оплати — це дата початку оренди (або дата продажу). Рахую те, що вже отримала: повну оплату або передоплату. Якщо в замовленні кілька костюмів, суму ділю між ними за ціною доби: щур і акула — 250 ₴, решта — 200 ₴.</p>";
+ h+="<p class='mhint'>Дата оплати — це дата початку оренди (або дата продажу). Рахую те, що вже отримала: повну оплату або передоплату. Від продажу рахую лише чистий прибуток, після закупки й комісій. Якщо в замовленні кілька костюмів, суму ділю між ними за ціною доби.</p>";
  $("#view").innerHTML=h;
  $("#view").querySelectorAll("[data-edit]").forEach(function(b){b.onclick=function(){openForm(items.filter(function(o){return o.id===b.dataset.edit})[0])}});
  $("#ep").onclick=function(){mcur=new Date(mcur.getFullYear(),mcur.getMonth()-1,1);draw()};
@@ -398,7 +400,7 @@ function analysis(key){
  COST.forEach(function(c){by[c]={ord:0,units:0,inc:0,rentD:0,roadD:0,cap:st[c]*nd}});
  var e=earnStats(key);
  items.forEach(function(o){if(o.type==="spend"||o.cancel||mk(o.from)!==key)return;
-  if(o.type==="sale"){T.sale++;if(paidSum(o)>0){T.sp=(T.sp||0)+1;T.ss=(T.ss||0)+paidSum(o)}return}
+  if(o.type==="sale"){T.sale++;if(isGot(o)){T.sp=(T.sp||0)+1;T.ss=(T.ss||0)+earned(o)}return}
   T.ord++;if(o.pickup)T.pick++;else T.post++;if(restSum(o)>0)T.unpaid++;
   var seen={};lines(o).forEach(function(l){var x=by[l.c];if(!x)return;x.units+=l.n;T.units+=l.n;if(!seen[l.c]){x.ord++;seen[l.c]=1}})});
  for(var d=1;d<=nd;d++){var s=ymd(new Date(y,m,d));
@@ -422,18 +424,15 @@ function analysis(key){
 function spendView(){
  var key=mk(ymd(mcur)),tk=mk(ymd(today()));
  var L=items.filter(function(o){return o.type==="spend"&&mk(o.from)===key}).sort(function(a,b){return String(b.from).localeCompare(String(a.from))});
- var SL=items.filter(function(o){return saleCost(o)>0&&mk(o.from)===key});
- var tot=L.reduce(function(a,o){return a+(+o.sum||0)},0)+SL.reduce(function(a,o){return a+saleCost(o)},0);
+ var tot=L.reduce(function(a,o){return a+(+o.sum||0)},0);
  var h="<div class='calhead'><button type='button' id='sp'>‹</button><h3>Витрати · "+mname(key)+"</h3><button type='button' id='sn'>›</button></div>"+
-  "<div class='msum'><div class='m out'><b>"+nf(tot)+" ₴</b><span>всього ("+(L.length+SL.length)+")</span></div></div>"+
+  "<div class='msum'><div class='m out'><b>"+nf(tot)+" ₴</b><span>всього ("+L.length+")</span></div></div>"+
   "<div class='add'><label>Сума, ₴</label><input id='s_sum' type='number' inputmode='numeric' placeholder='0'>"+
   "<label>На що</label><input id='s_note' type='text' placeholder='напр. доставка Нова пошта, хімчистка'>"+
   "<label>Дата</label><input id='s_date' type='date' value='"+(key===tk?ymd(today()):key+"-01")+"'>"+
   "<button class='btn lime' id='s_add' type='button'>+ Додати витрату</button></div>"+
-  (SL.length?"<h2>Закупка й комісії продажів</h2><div class='plist'>"+SL.map(function(o){return "<button type='button' class='pay' data-sale='"+o.id+"'><span class='pd'>"+fm(o.from)+"</span>"+stImg(o.costume,"pst")+"<span class='pt'><b>"+esc(o.costume)+"</b><small>"+saleBreak(o)+"</small></span><span class='pv' style='color:var(--red)'>−"+nf(saleCost(o))+" ₴</span></button>"}).join("")+"</div>":"")+
-  (L.length?L.map(card).join(""):SL.length?"":"<div class='empty'>Витрат за цей місяць немає.</div>");
+  (L.length?L.map(card).join(""):"<div class='empty'>Витрат за цей місяць немає.</div>");
  $("#view").innerHTML=h;
- $("#view").querySelectorAll("[data-sale]").forEach(function(b){b.onclick=function(){openForm(items.filter(function(o){return o.id===b.dataset.sale})[0])}});
  $("#sp").onclick=function(){mcur=new Date(mcur.getFullYear(),mcur.getMonth()-1,1);draw()};
  $("#sn").onclick=function(){mcur=new Date(mcur.getFullYear(),mcur.getMonth()+1,1);draw()};
  $("#view").querySelectorAll("[data-act]").forEach(function(b){b.onclick=function(){
@@ -623,12 +622,12 @@ function moneyView(){
   "<div class='m dep'><b>"+nf(r.depIn)+" ₴</b><span>застав взяла</span></div>"+
   "<div class='m dep'><b>"+nf(r.depOut)+" ₴</b><span>застав повернула</span></div>"+
   "<div class='m dep' id='mdh'><b>"+nf(onHand())+" ₴</b><span>на руках зараз ›</span></div></div>"+
-  "<p class='mhint'>Дохід рахується за датою оренди або продажу: повна оплата або передоплата. Застава — не дохід.</p><h2>Записи за місяць</h2>";
+  "<p class='mhint'>Дохід рахується за датою оренди або продажу: повна оплата або передоплата. Від продажу — лише чистий прибуток. Витрати — тільки те, що записано як «Витрата». Застава — не дохід.</p><h2>Записи за місяць</h2>";
  var rows=items.filter(function(o){return mk(o.from)===key||(o.type==="rent"&&((o.depTaken&&mk(depTakenDate(o))===key)||(o.depBack&&mk(depBackDate(o))===key)))}).slice().sort(function(a,b){return String(b.from).localeCompare(String(a.from))}).map(function(o){
   var got=paidSum(o),rest=restSum(o),minus=o.type==="spend";
   return "<div class='item' style='border-left-color:"+(minus?"var(--red)":"var(--lime)")+"'><div class='h'><span class='nm' style='font-size:15px'>"+
    esc(o.type==="spend"?("Витрата: "+(o.note||"")):(o.costume+(o.cancel?" · скасовано":o.type==="sale"?" · продаж":" · оренда")))+
-   "</span><span class='mono'>"+fm(o.from)+"</span></div><div class='sumline'>"+(minus?"−"+(+o.sum||0)+" ₴":(got?"+"+nf(got)+" ₴":"не оплачено "+(+o.sum||0)+" ₴")+(saleCost(o)?"<br><span style='font-weight:500;font-family:Golos Text'>"+saleBreak(o)+"</span><br>чистими "+sgn(saleNet(o)):"")+(got&&rest?" · <span style='color:var(--orange)'>залишок "+nf(rest)+" ₴</span>":""))+
+   "</span><span class='mono'>"+fm(o.from)+"</span></div><div class='sumline'>"+(minus?"−"+(+o.sum||0)+" ₴":(o.type==="sale"?(!+o.sum?"ще не продано":isGot(o)?sgn(saleNet(o))+" чистими":"чекаю оплату · буде "+sgn(saleNet(o))+" чистими")+(+o.sum?"<br><span style='font-weight:500;font-family:Golos Text'>продала за "+nf(+o.sum)+" ₴"+(saleBreak(o)?" · "+saleBreak(o):"")+"</span>":""):got?"+"+nf(got)+" ₴":"не оплачено "+(+o.sum||0)+" ₴")+(o.type!=="sale"&&got&&rest?" · <span style='color:var(--orange)'>залишок "+nf(rest)+" ₴</span>":""))+
    (o.type==="rent"&&o.dep?" · застава "+nf(+o.dep)+" ₴ "+(o.depBack?"повернута "+fm(depBackDate(o)):(o.depTaken?"у мене з "+fm(depTakenDate(o)):"не взята")):"")+"</div></div>"}).join("");
  $("#view").innerHTML=head.replace("<h2>Записи за місяць</h2>",analysis(key)+"<h2>Записи за місяць</h2>")+(rows||"<div class='empty'>За цей місяць записів немає.</div>")+
   "<p class='note'>Застава — окремо: може бути ще не взята, взята готівкою або йти накладеним платежем. Застави не є доходом, ми їх повертаємо.</p>";
@@ -644,7 +643,11 @@ var STOCK0={"Дід Мороз Дрековський":4,"Дід Мороз ве
 /* разові оновлення кількості (застосовуються один раз поверх збереженого в телефоні) */
 var STOCK_FIX={v:8,set:{"Щур":8,"Дід Мороз Дрековський":4,"Динозавр":1,"Білий ведмідь":2,"Акула блакитна":2,"Акула рожева":2,"Пряник":2,"Грінч":1,"Сніговик":1,"Пінгвін":1,"Ельф":1,"Місіс Санта":1,"Дід Мороз бордовий":1,"Дід Мороз велюровий":1,"Дід Мороз надувний":1,"Дід Мороз надувний рум'яний":1,"Дід Мороз надувний з бородою":1}};
 /* скільки коштував один костюм при купівлі, ₴ (можна правити у «Вкладення») */
-var COST0={"Щур":750,"Дід Мороз Дрековський":260};
+var COST0={"Щур":750,"Дід Мороз Дрековський":260,"Білий ведмідь":1000,"Дід Мороз надувний рум'яний":1500,"Пряник":1150,"Сніговик":1400,"Пінгвін":1400,"Грінч":1978,"Дід Мороз надувний":1200,"Дід Мороз надувний з бородою":1100,"Дід Мороз бордовий":1600};
+/* ціни, які Аліна продиктувала 19.12: один раз заповнюють порожні поля в телефоні; вписане нею руками не чіпають. Це лише для окупності, не витрати */
+var COST_V=1;
+/* речі для оренди, які не є окремим костюмом */
+var EXTRA=[{n:"Мішки для подарунків",q:3,c:138}];
 var COST=Object.keys(STOCK0);
 var bcur=ymd(today()),fk="road",fd=ymd(today());
 function stock(){var r={};COST.forEach(function(c){r[c]=STOCK0[c]});
@@ -653,34 +656,37 @@ function stock(){var r={};COST.forEach(function(c){r[c]=STOCK0[c]});
   COST.forEach(function(c){if(typeof x[c]==="number"&&x[c]>=0)r[c]=x[c]})}catch(e){}
  return r}
 function costs(){var r={};COST.forEach(function(c){r[c]=COST0[c]!=null?COST0[c]:0});
- try{var x=JSON.parse(localStorage.getItem("oblik_cost")||"{}");COST.forEach(function(c){if(typeof x[c]==="number"&&x[c]>=0)r[c]=x[c]})}catch(e){}
+ try{var x=JSON.parse(localStorage.getItem("oblik_cost")||"{}");if((+localStorage.getItem("oblik_cost_v")||0)<COST_V){for(var k in COST0)if(!x[k])delete x[k];localStorage.setItem("oblik_cost",JSON.stringify(x));localStorage.setItem("oblik_cost_v",String(COST_V))}
+  COST.forEach(function(c){if(typeof x[c]==="number"&&x[c]>=0)r[c]=x[c]})}catch(e){}
  return r}
 /* скільки кожен костюм заробив за весь час і коли окупився */
 function invStats(){
  var st=stock(),cs=costs(),r={};
  COST.forEach(function(c){r[c]={units:st[c],cost:cs[c],inv:st[c]*cs[c],earn:0,rent:0,sale:0,first:"",payAt:"",days:null}});
- var L=items.filter(function(o){return o.type!=="spend"&&paidSum(o)>0&&o.from}).sort(function(a,b){return String(a.from).localeCompare(String(b.from))});
- L.forEach(function(o){var ls=lines(o),W=0;ls.forEach(function(l){W+=price(l.c)*l.n});var got=paidSum(o);
+ var L=items.filter(function(o){return o.type!=="spend"&&isGot(o)&&o.from}).sort(function(a,b){return String(a.from).localeCompare(String(b.from))});
+ L.forEach(function(o){var ls=lines(o),W=0;ls.forEach(function(l){W+=price(l.c)*l.n});var got=earned(o);
   ls.forEach(function(l){var x=r[l.c];if(!x)return;var part=W?got*price(l.c)*l.n/W:0;
    if(!x.first)x.first=o.from;x.earn+=part;if(o.type==="sale")x.sale+=l.n;else if(!o.cancel)x.rent+=l.n;
    if(x.inv>0&&!x.payAt&&x.earn>=x.inv){x.payAt=o.from;x.days=Math.round((pd(o.from)-pd(x.first))/864e5)}})});
  return r}
 function invView(){
- var r=invStats(),cs=costs(),T={inv:0,earn:0},known=0;
- COST.forEach(function(c){T.inv+=r[c].inv;T.earn+=r[c].earn;if(r[c].cost>0)known++});
+ var r=invStats(),cs=costs(),T={inv:0,earn:0,ek:0},known=0;
+ COST.forEach(function(c){T.inv+=r[c].inv;T.earn+=r[c].earn;if(r[c].cost>0){known++;T.ek+=r[c].earn}});
+ EXTRA.forEach(function(x){T.inv+=x.q*x.c});
  var h="<div class='calhead'><h3>Вкладення в костюми</h3></div>"+
   "<div class='msum'><div class='m out'><b>"+nf(Math.round(T.inv))+" ₴</b><span>вклала (де відома ціна)</span></div>"+
   "<div class='m in'><b>"+nf(Math.round(T.earn))+" ₴</b><span>заробили костюми за весь час</span></div>"+
-  "<div class='m net'><b>"+(T.inv?Math.round(T.earn*100/T.inv):0)+"%</b><span>окупність</span></div>"+
-  "<div class='m "+(T.earn-T.inv>=0?"in":"dep")+"'><b>"+nf(Math.round(T.earn-T.inv))+" ₴</b><span>"+(T.earn-T.inv>=0?"вже в плюсі":"ще не відбито")+"</span></div></div>"+
-  "<p class='mhint'>Ціна костюма відома для "+known+" з "+COST.length+". Впиши ціну за 1 шт у таблиці — усе перерахується. Дохід ділиться між костюмами замовлення за ціною доби.</p>";
+  "<div class='m net'><b>"+(T.inv?Math.round(T.ek*100/T.inv):0)+"%</b><span>окупність</span></div>"+
+  "<div class='m "+(T.ek-T.inv>=0?"in":"dep")+"'><b>"+nf(Math.abs(Math.round(T.ek-T.inv)))+" ₴</b><span>"+(T.ek-T.inv>=0?"вже в плюсі":"ще не відбито")+"</span></div></div>"+
+  "<p class='mhint'>Ціна костюма відома для "+known+" з "+COST.length+". Впиши ціну за 1 шт у таблиці — усе перерахується. Загальна окупність рахує лише костюми з відомою ціною. Ці ціни — лише для окупності, у витрати вони не йдуть. Дохід ділиться між костюмами замовлення за ціною доби.</p>";
  COST.forEach(function(c){var x=r[c],pct=x.inv?Math.round(x.earn*100/x.inv):null;
   h+="<div class='bcard inv'>"+stImg(c,"")+"<div style='flex:1;min-width:0'><div class='bn'>"+esc(c)+" <span class='bs' style='display:inline'>× "+x.units+"</span></div>"+
-   "<div class='bs'>ціна за 1 шт: <input type='number' inputmode='numeric' class='cin' data-c='"+c+"' value='"+(x.cost||"")+"' placeholder='?'> ₴"+(x.inv?" · вклала "+nf(x.inv)+" ₴":"")+"</div>"+
+   "<div class='bs'>ціна за 1 шт: <input type='number' inputmode='numeric' class='cin' data-c=\""+esc(c)+"\" value='"+(x.cost||"")+"' placeholder='?'> ₴"+(x.inv?" · вклала "+nf(x.inv)+" ₴":"")+"</div>"+
    "<div class='bs'>заробив "+nf(Math.round(x.earn))+" ₴ · оренд "+x.rent+(x.sale?" · продано "+x.sale:"")+(x.first?" · з "+fm(x.first):"")+"</div>"+
    (x.inv?"<div class='bar'><i style='width:"+Math.min(100,pct)+"%;background:"+(pct>=100?"var(--lime)":"var(--orange)")+"'></i></div>":"")+
    (x.inv?"<div class='bs'>"+(x.payAt?"<b style='color:#2f7a24'>✓ окупився "+fm(x.payAt)+(x.days!=null?" за "+x.days+" дн.":"")+"</b>":"ще "+nf(Math.round(x.inv-x.earn))+" ₴ до окупності")+"</div>":"")+
    "</div><div class='bh'>"+(pct!=null?pct+"%":"—")+"</div></div>"});
+ EXTRA.forEach(function(x){h+="<div class='bcard inv'><div style='flex:1;min-width:0'><div class='bn'>"+esc(x.n)+" <span class='bs' style='display:inline'>× "+x.q+"</span></div><div class='bs'>ціна за 1 шт: "+nf(x.c)+" ₴ · вклала "+nf(x.q*x.c)+" ₴</div><div class='bs'>даємо до Діда Мороза безкоштовно</div></div></div>"});
  $("#view").innerHTML=h;
  $("#view").querySelectorAll(".cin").forEach(function(e){e.onchange=function(){var o=costs();o[e.dataset.c]=Math.max(0,Math.round(+e.value||0));try{localStorage.setItem("oblik_cost",JSON.stringify(o))}catch(ex){}draw();toast("Ціну збережено")}});
 }
