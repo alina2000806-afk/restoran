@@ -474,9 +474,8 @@ function todayBlock(){
   (act?"<button class='b' data-act='"+act+"' data-id='"+o.id+"'>"+lbl+"</button>":"")+"<button class='b' data-act='edit' data-id='"+o.id+"' style='min-height:34px;padding:4px 8px;flex:none'>✎</button></div>")}
  var g={ship:[],back:[],arr:[],late:[],lateShip:[],unpaid:[]};
  items.forEach(function(o){
-  if(o.type==="spend"||o.cancel)return;
+  if(o.type!=="rent"||o.cancel)return;
   var ship=o.ship||o.from||"",back=o.back||o.to||o.from||"";
-  if(o.type==="sale"){if(!o.sent&&o.from&&o.from<=t)g.ship.push(o);if(restSum(o)>0&&o.from&&o.from<=t)g.unpaid.push(o);return}
   if(!o.sent&&ship===t)g.ship.push(o);else if(!o.sent&&ship&&ship<t)g.lateShip.push(o);
   var arr=arriveOf(o);
   if(!o.returned&&!o.pickup&&back===t)g.back.push(o);
@@ -494,7 +493,7 @@ function todayBlock(){
  if(!h)h="<div class='empty' style='padding:10px 0'>На сьогодні справ немає 🎉</div>";
  return "<div class='todo'><h3>Сьогодні · "+today().toLocaleDateString("uk-UA",{day:"numeric",month:"long"})+"</h3>"+h+"</div>"}
 function dayPanel(s){
- var L=items.filter(function(o){if(o.type==="spend"||o.cancel)return false;if(o.type==="sale")return o.from===s;
+ var L=items.filter(function(o){if(o.type!=="rent"||o.cancel)return false;
   var ship=o.ship||(o.from?addDays(o.from,o.pickup?0:-lagOf(o)):"");return ship===s||o.back===s||arriveOf(o)===s||(o.from&&s>=o.from&&s<=(o.to||o.from))});
  if(!L.length)return "<div class='dayp'><div class='calhead'><h3>"+pd(s).toLocaleDateString("uk-UA",{day:"numeric",month:"long"})+"</h3><button type='button' id='dp_add' class='b'>+ запис на цей день</button></div><div class='empty' style='padding:8px 0'>Нічого немає.</div></div>";
  return "<div class='dayp'><div class='calhead'><h3>"+pd(s).toLocaleDateString("uk-UA",{day:"numeric",month:"long"})+"</h3><button type='button' id='dp_add' class='b'>+ запис</button></div>"+L.map(card).join("")+"</div>"}
@@ -507,8 +506,7 @@ function calendar(){
  for(var k=1;k<=n;k++){
   var s=ymd(new Date(y,m,k)),ev="";
   items.forEach(function(o){
-   if(o.type==="spend"||o.cancel)return;
-   if(o.type==="sale"){ if(o.from===s) ev+="<button class='ev sale' data-id='"+o.id+"'>продаж "+o.costume+"</button>"; return}
+   if(o.type!=="rent"||o.cancel)return;
    if((o.ship||(o.from?addDays(o.from,o.pickup?0:-lagOf(o)):""))===s) ev+="<button class='ev ship' data-id='"+o.id+"'>↑ "+(o.shipT?o.shipT+" ":(o.pickup?"віддаю ":"відправка "))+o.costume+"</button>";
    if(o.from&&o.to&&s>=o.from&&s<=o.to) ev+="<button class='ev rent' data-id='"+o.id+"'>"+o.costume+"</button>";
    if(o.back===s&&!o.pickup) ev+="<button class='ev back' data-id='"+o.id+"'>↓ назад "+o.costume+"</button>";
@@ -516,7 +514,7 @@ function calendar(){
   });
   h+="<div class='cell"+(s===t?" today":"")+(s===cday?" sel":"")+"' data-day='"+s+"'><span class='d'>"+k+"</span>"+ev+"</div>";
  }
- h+="</div><div class='leg'><span><i style='background:var(--blue)'></i>відправка / віддаю</span><span><i style='background:var(--lime)'></i>день оренди</span><span><i style='background:var(--orange)'></i>відправляють назад</span><span><i style='background:var(--pink)'></i>повертається до мене</span><span><i style='background:var(--violet)'></i>продаж</span></div>";
+ h+="</div><div class='leg'><span><i style='background:var(--blue)'></i>відправка / віддаю</span><span><i style='background:var(--lime)'></i>день оренди</span><span><i style='background:var(--orange)'></i>відправляють назад</span><span><i style='background:var(--pink)'></i>повертається до мене</span></div>";
  if(cday&&cday.slice(0,7)===mk(ymd(new Date(y,m,1))))h+=dayPanel(cday);
  h+="<p class='mhint'>Натисни на день — побачиш усе, що на нього заплановано.</p>";
  v.innerHTML=h;
