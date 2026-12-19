@@ -225,10 +225,12 @@ function cloudPush(){var k=skey();if(!k||items.length<1)return;clearTimeout(clou
 function cloudPull(){var fx=0;items.forEach(function(o){if(o.prepaid&&!o.prepay&&!o.paid){o.prepay=+o.prepaid;delete o.prepaid;fx++}});if(fx){save();draw()}var k=skey();if(!k)return;
  fetch(CLOUD+"/api/oblik-web?k="+encodeURIComponent(k)).then(function(r){return r.json()}).then(function(j){if(!j.ok)return;
   var seen={};try{seen=JSON.parse(localStorage.getItem("oblik_web_seen")||"{}")}catch(e){}
-  var have={},add=0,sl=0,sp=0;items.forEach(function(o){have[o.id]=1});
+  var have={},add=0,sl=0,sp=0,up=0;items.forEach(function(o){have[o.id]=1});
+  /* правка броні з сервера (o.upd + o.patch): міняємо лише названі поля, відмітки Аліни лишаються */
+  (j.items||[]).forEach(function(o){if(!o||!o.patch||!o.upd)return;items.forEach(function(x){if(x.id===o.id&&!(x.upd>=o.upd)){for(var f in o.patch)x[f]=o.patch[f];x.upd=o.upd;add++;up++}})});
   (j.items||[]).forEach(function(o){if(!o||!o.id||seen[o.id])return;seen[o.id]=1;if(!have[o.id]){items.push(o);add++;if(o.type==="sale")sl++;if(o.type==="spend")sp++}});
   try{localStorage.setItem("oblik_web_seen",JSON.stringify(seen))}catch(e){}
-  if(add){save();draw();toast(add>sl+sp?"💳 Нова онлайн-бронь: "+(add-sl-sp):sl?"🛍 Додано продажів: "+sl:"📣 Додано витрати на рекламу")}else cloudPush()}).catch(function(){})}
+  if(add){save();draw();toast(up?"✏️ Оновлено бронь":add>sl+sp?"💳 Нова онлайн-бронь: "+(add-sl-sp):sl?"🛍 Додано продажів: "+sl:"📣 Додано витрати на рекламу")}else cloudPush()}).catch(function(){})}
 
 /* 11.12: ключ із посилання #sync= спрацьовує й без перезавантаження; тап по мітці — ввести ключ вручну; одразу надсилаємо */
 window.addEventListener("hashchange",function(){if(/sync=/.test(location.hash)){skey();syncLabel();cloudPull();cloudPush()}});
