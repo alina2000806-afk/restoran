@@ -183,7 +183,7 @@ h2{background:var(--dark);color:var(--lime);display:inline-block;padding:6px 12p
 <div class="toast" id="toast" hidden></div>
 
 <script src="config.js"></script>
-<script src="oblik-data.js?v=1215"></script>
+<script src="oblik-data.js?v=1220"></script>
 <script>
 (function(){
 "use strict";
@@ -369,7 +369,7 @@ function earnStats(key){
   var L=lines(o),W=0;L.forEach(function(l){W+=price(l.c)*l.n});
   var got=earned(o);if(!o.cancel)cnt++;tot+=got;
   L.forEach(function(l){var x=by[l.c]||(by[l.c]={rent:0,sale:0,sum:0});
-   if(o.type==="sale")x.sale+=l.n;else if(!o.cancel)x.rent+=l.n;
+   if(o.type==="sale"){if(!o.cancel)x.sale+=l.n}else if(!o.cancel)x.rent+=l.n;
    x.sum+=W?got*price(l.c)*l.n/W:0});
  });
  return {by:by,tot:tot,cnt:cnt}}
@@ -383,7 +383,7 @@ function earnView(){
  if(pays.length){h+="<h2>Кожна оплата</h2><div class='plist'>"+pays.map(function(o){
    return "<button type='button' class='pay' data-edit='"+o.id+"'><span class='pd'>"+fm(o.from)+"</span>"+stImg(o.costume,"pst")+
     "<span class='pt'><b>"+esc(o.costume)+(o.type==="sale"?" · продаж":"")+"</b><small"+(o.type==="sale"?" style='white-space:normal'":"")+">"+(o.type==="sale"?"продала за "+nf(+o.sum)+" ₴"+(saleBreak(o)?" · "+saleBreak(o):""):esc(o.client||"без імені"))+(o.chat?" · "+esc(o.chat):"")+
-    (o.type==="rent"&&o.to&&o.to!==o.from?" · "+fm(o.from)+"–"+fm(o.to):"")+(o.cancel?" · <span style='color:var(--red)'>скасовано, передоплата лишилась</span>":!o.paid?" · <span style='color:var(--orange)'>передоплата, залишок "+nf(restSum(o))+" ₴</span>":"")+"</small></span><span class='pv'>"+sgn(earned(o))+"</span></button>"}).join("")+
+    (o.type==="rent"&&o.to&&o.to!==o.from?" · "+fm(o.from)+"–"+fm(o.to):"")+(o.cancel?" · <span style='color:var(--red)'>"+(o.type==="sale"?"відмова, не продано":"скасовано, передоплата лишилась")+"</span>":!o.paid?" · <span style='color:var(--orange)'>передоплата, залишок "+nf(restSum(o))+" ₴</span>":"")+"</small></span><span class='pv'>"+sgn(earned(o))+"</span></button>"}).join("")+
    "<div class='pay tot'><span class='pt'><b>Разом</b></span><span class='pv'>"+nf(e.tot)+" ₴</span></div></div>"}
  if(unpaid.length)h+="<h2>Ще мають доплатити</h2><div class='plist'>"+unpaid.map(function(o){
    return "<button type='button' class='pay' data-edit='"+o.id+"'><span class='pd'>"+fm(o.from)+"</span>"+stImg(o.costume,"pst")+
@@ -643,9 +643,9 @@ function moneyView(){
 }
 
 /* ---------- костюми, кількість і баланс ---------- */
-var STOCK0={"Дід Мороз Дрековський":4,"Дід Мороз велюровий":1,"Дід Мороз бордовий":1,"Місіс Санта":1,"Ельф":1,"Білий ведмідь":2,"Грінч":1,"Сніговик":1,"Пряник":2,"Пінгвін":1,"Дід Мороз надувний":1,"Дід Мороз надувний рум'яний":1,"Дід Мороз надувний з бородою":1,"Щур":8,"Акула блакитна":2,"Акула рожева":2,"Динозавр":1,"Павук":1,"Бетмен":1,"Охоронець":1,"Біомеханіка":1,"Супермен":1};
+var STOCK0={"Дід Мороз Дрековський":4,"Дід Мороз велюровий":2,"Дід Мороз бордовий":1,"Місіс Санта":1,"Ельф":1,"Білий ведмідь":2,"Грінч":1,"Сніговик":1,"Пряник":2,"Пінгвін":1,"Дід Мороз надувний":1,"Дід Мороз надувний рум'яний":1,"Дід Мороз надувний з бородою":1,"Щур":8,"Акула блакитна":2,"Акула рожева":2,"Динозавр":1,"Павук":1,"Бетмен":1,"Охоронець":1,"Біомеханіка":1,"Супермен":1};
 /* разові оновлення кількості (застосовуються один раз поверх збереженого в телефоні) */
-var STOCK_FIX={v:8,set:{"Щур":8,"Дід Мороз Дрековський":4,"Динозавр":1,"Білий ведмідь":2,"Акула блакитна":2,"Акула рожева":2,"Пряник":2,"Грінч":1,"Сніговик":1,"Пінгвін":1,"Ельф":1,"Місіс Санта":1,"Дід Мороз бордовий":1,"Дід Мороз велюровий":1,"Дід Мороз надувний":1,"Дід Мороз надувний рум'яний":1,"Дід Мороз надувний з бородою":1}};
+var STOCK_FIX={v:9,set:{"Щур":8,"Дід Мороз Дрековський":4,"Динозавр":1,"Білий ведмідь":2,"Акула блакитна":2,"Акула рожева":2,"Пряник":2,"Грінч":1,"Сніговик":1,"Пінгвін":1,"Ельф":1,"Місіс Санта":1,"Дід Мороз бордовий":1,"Дід Мороз велюровий":2,"Дід Мороз надувний":1,"Дід Мороз надувний рум'яний":1,"Дід Мороз надувний з бородою":1}};
 /* скільки коштував один костюм при купівлі, ₴ (можна правити у «Вкладення») */
 var COST0={"Щур":750,"Дід Мороз Дрековський":260,"Білий ведмідь":1000,"Дід Мороз надувний рум'яний":1500,"Пряник":1150,"Сніговик":1400,"Пінгвін":1400,"Грінч":1978,"Дід Мороз надувний":1200,"Дід Мороз надувний з бородою":1100,"Дід Мороз бордовий":1600};
 /* ціни, які Аліна продиктувала 19.12: один раз заповнюють порожні поля в телефоні; вписане нею руками не чіпають. Це лише для окупності, не витрати */
@@ -670,7 +670,7 @@ function invStats(){
  var L=items.filter(function(o){return o.type!=="spend"&&isGot(o)&&o.from}).sort(function(a,b){return String(a.from).localeCompare(String(b.from))});
  L.forEach(function(o){var ls=lines(o),W=0;ls.forEach(function(l){W+=price(l.c)*l.n});var got=earned(o);
   ls.forEach(function(l){var x=r[l.c];if(!x)return;var part=W?got*price(l.c)*l.n/W:0;
-   if(!x.first)x.first=o.from;x.earn+=part;if(o.type==="sale")x.sale+=l.n;else if(!o.cancel)x.rent+=l.n;
+   if(!x.first)x.first=o.from;x.earn+=part;if(o.type==="sale"){if(!o.cancel)x.sale+=l.n}else if(!o.cancel)x.rent+=l.n;
    if(x.inv>0&&!x.payAt&&x.earn>=x.inv){x.payAt=o.from;x.days=Math.round((pd(o.from)-pd(x.first))/864e5)}})});
  return r}
 function invView(){
